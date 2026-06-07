@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>ASTRO-CHAOS</title>
+
+<style>
+body{
+    margin:0;
+    background:black;
+    font-family:Arial;
+    color:white;
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    justify-content:center;
+    height:100vh;
+}
+
+#game{
+    width:900px;
+    height:500px;
+    border:2px solid white;
+    display:none;
+}
+
+.screen{
+    position:absolute;
+    width:100%;
+    height:100%;
+    display:flex;
+    flex-direction:column;
+    justify-content:center;
+    align-items:center;
+    background:rgba(0,0,0,0.92);
+    text-align:center;
+    padding:20px;
+}
+
+button{
+    padding:12px 20px;
+    font-size:18px;
+    cursor:pointer;
+}
+
+#uiContainer{
+    width:900px;
+    display:none;
+    margin-top:10px;
+    justify-content:space-between;
+}
+
+#leftUI, #rightUI{
+    width:45%;
+    background:rgba(255,255,255,0.08);
+    padding:10px;
+    font-size:14px;
+}
+</style>
+</head>
+
+<body>
+
+<div id="menu" class="screen">
+    <h1>ASTRO-CHAOS</h1>
+    <p>
+        Complete all levels before time runs out.<br>
+        Survive chaos, collect objects, and obey strange rules.<br><br>
+        ⚠ Each level has a timer<br>
+        ⚠ 3 failures = game over<br>
+        ⚠ Last challenge is a spam battle boss
+    </p>
+    <button onclick="startGame()">Start</button>
+</div>
+
+<div id="bossIntro" class="screen" style="display:none;">
+    <h1>FINAL BOSS</h1>
+    <p>Spam more keys than the boss in 10 seconds</p>
+    <button onclick="startBoss()">START</button>
+</div>
+
+<div id="gameOver" class="screen" style="display:none;">
+    <h1>GAME OVER</h1>
+    <button onclick="returnMenu()">Return</button>
+</div>
+
+<div id="winScreen" class="screen" style="display:none;">
+    <h1>YOU WIN</h1>
+    <p>You survived ASTRO-CHAOS</p>
+    <button onclick="returnMenu()">Return</button>
+</div>
+
+<canvas id="game" width="900" height="500"></canvas>
+
+<div id="uiContainer">
+    <div id="leftUI"></div>
+    <div id="rightUI"></div>
+</div>
+
+<script>
+const c=document.getElementById("game");
+const ctx=c.getContext("2d");
+
+const menu=document.getElementById("menu");
+const bossIntro=document.getElementById("bossIntro");
+const over=document.getElementById("gameOver");
+const win=document.getElementById("winScreen");
+
+const ui=document.getElementById("uiContainer");
+const leftUI=document.getElementById("leftUI");
+const rightUI=document.getElementById("rightUI");
+
+// images
+const bg=new Image(); bg.src="bg.png";
+const playerImg=new Image(); playerImg.src="dino.png";
+const cow=new Image(); cow.src="cow.png";
+const cactus=new Image(); cactus.src="cactus.png";
+const client=new Image(); client.src="client.png";
+
+let keys={}, player, objs=[], mode=0, timer=0, interval, fails=0;
+
+// BOSS
+let bossFight=false;
+let playerScore=0;
+let bossScore=0;
+let bossInterval;
+
+document.addEventListener("keydown",e=>{
+    keys[e.key.toLowerCase()]=true;
+
+    if(bossFight){
+        playerScore++;
+    }
+
+    // hidden dev skip
+    if(e.key==="="){
+        nextLevel();
+    }
+});
+
+document.addEventListener("keyup",e=>{
+    keys[e.key.toLowerCase()]=false;
+});
+
+function startGame(){
+    menu.style.display="none";
+
+    player={x:100,y:100,w:50,h:50,s:5};
+
+    fails=0;
+    mode=0;
+
+    loadMode();
+    interval=setInterval(loop,1000/60);
+}
+
+function returnMenu(){
+    over.style.display="none";
+    win.style.display="none";
+    bossIntro.style.display="none";
+    menu.style.display="flex";
+    c.style.display="none";
+    ui.style.display="none";
+
+    bossFight=false;
+}
+
+function loadMode(){
+    objs=[];
+    timer=20;
+    c.style.display="block";
+    ui.style.display="flex";
+
+    document.body.style.transform="none";
+
+    // 🧠 LEVEL 1
+    if(mode===0){
+        rightUI.innerHTML="Collect 19 cows";
+        for(let i=0;i<19;i++) objs.push(make("cow"));
+    }
+
+    // 🌵 LEVEL 2
+    if(mode===1){
+        rightUI.innerHTML="Avoid cactus (10s)";
+        timer=10;
+        for(let i=0;i<6;i++) objs.push(make("cactus",true));
+    }
+
+    // 👁 LEVEL 3
+    if(mode===2){
+        rightUI.innerHTML="Talk to client";
+        objs.push(make("client"));
+    }
+
+    // 🔄 LEVEL 4
+    if(mode===3){
+        rightUI.innerHTML="Upside down chaos";
+        document.body.style.transform="rotate(180deg)";
+        for(let i=0;i<10;i++) objs.push(make("cow",true));
+    }
+
+    // 🧍 LEVEL 5
+    if(mode===4){
+        rightUI.innerHTML="DO NOT MOVE (10s)";
+        timer=10;
+    }
+}
+
+function make(type,crazy=false){
+    return {
+        type,
+        x:Math.random()*850+25,
+        y:Math.random()*450+25,
+        w:40,h:40,
+        hit:false,
+        visible:true,
+        vx:crazy?(Math.random()*3-1.5):0,
+        vy:crazy?(Math.random()*3-1.5):0
+    };
+}
+
+function loop(){
+    if(!bossFight){
+        update();
+        draw();
+    }
+}
+
+function update(){
+    timer-=1/60;
+
+    move();
+
+    let cactusTouch=false;
+
+    objs.forEach(o=>{
+
+        if(o.vx){
+            o.x+=o.vx;
+            o.y+=o.vy;
+        }
+
+        if(o.x<0||o.x>900) o.vx*=-1;
+        if(o.y<0||o.y>500) o.vy*=-1;
+
+        if(coll(player,o)){
+
+            if(mode===0){
+                o.hit=true;
+                o.visible=false;
+            }
+
+            if(mode===1){
+                cactusTouch=true;
+            }
+
+            if(mode===2){
+                nextLevel();
+            }
+
+            if(mode===3){
+                o.hit=true;
+                o.visible=false;
+            }
+        }
+    });
+
+    if(player.x<0) player.x=0;
+    if(player.y<0) player.y=0;
+    if(player.x+player.w>900) player.x=900-player.w;
+    if(player.y+player.h>500) player.y=500-player.h;
+
+    if(mode===0){
+        let collected=objs.filter(o=>o.hit).length;
+        if(collected>=19) nextLevel();
+        if(timer<=0 && collected<19) fail();
+    }
+
+    if(mode===1){
+        if(cactusTouch) fail();
+        if(timer<=0) nextLevel();
+    }
+
+    if(mode===3){
+        let collected=objs.filter(o=>o.hit).length;
+        if(collected>=10) nextLevel();
+    }
+
+    if(mode===4){
+        if(keys["w"]||keys["a"]||keys["s"]||keys["d"]) fail();
+        if(timer<=0) nextLevel();
+    }
+
+    leftUI.innerHTML=
+        "Fails: "+fails+"/3<br>"+
+        "Time: "+timer.toFixed(1);
+}
+
+function move(){
+    let s=player.s;
+
+    if(mode===2){
+        if(keys["w"]) player.y+=s;
+        if(keys["s"]) player.y-=s;
+        if(keys["a"]) player.x+=s;
+        if(keys["d"]) player.x-=s;
+    } else {
+        if(keys["w"]) player.y-=s;
+        if(keys["s"]) player.y+=s;
+        if(keys["a"]) player.x-=s;
+        if(keys["d"]) player.x+=s;
+    }
+}
+
+function coll(a,b){
+    return a.x<b.x+b.w && a.x+a.w>b.x && a.y<b.y+b.h && a.y+a.h>b.y;
+}
+
+function draw(){
+    ctx.clearRect(0,0,900,500);
+
+    ctx.drawImage(bg,0,0,900,500);
+    ctx.drawImage(playerImg,player.x,player.y,player.w,player.h);
+
+    objs.forEach(o=>{
+        if(o.type==="cow" && o.visible!==false)
+            ctx.drawImage(cow,o.x,o.y,o.w,o.h);
+
+        if(o.type==="cactus")
+            ctx.drawImage(cactus,o.x,o.y,o.w,o.h);
+
+        if(o.type==="client")
+            ctx.drawImage(client,o.x,o.y,o.w,o.h);
+    });
+}
+
+function nextLevel(){
+    clearInterval(interval);
+    mode++;
+
+    if(mode===5){
+        bossIntro.style.display="flex";
+        c.style.display="none";
+        ui.style.display="none";
+        return;
+    }
+
+    if(mode>5){
+        winGame();
+        return;
+    }
+
+    loadMode();
+    interval=setInterval(loop,1000/60);
+}
+
+function startBoss(){
+    bossIntro.style.display="none";
+    c.style.display="block";
+    ui.style.display="flex";
+
+    bossFight=true;
+    playerScore=0;
+    bossScore=0;
+
+    timer=10;
+
+    bossInterval=setInterval(()=>{
+        bossScore+=2;
+    },300);
+
+    interval=setInterval(bossLoop,1000/30);
+}
+
+function bossLoop(){
+    timer-=1/30;
+
+    if(timer<=0){
+        endBoss();
+        return;
+    }
+
+    leftUI.innerHTML="YOU: "+playerScore;
+    rightUI.innerHTML="BOSS: "+bossScore+"<br>"+timer.toFixed(1);
+
+    ctx.clearRect(0,0,900,500);
+    ctx.fillStyle="white";
+    ctx.font="40px Arial";
+    ctx.fillText("SPAM BATTLE",300,250);
+}
+
+function endBoss(){
+    clearInterval(interval);
+    clearInterval(bossInterval);
+    bossFight=false;
+
+    c.style.display="none";
+    ui.style.display="none";
+
+    if(playerScore>bossScore){
+        win.style.display="flex";
+    } else {
+        over.style.display="flex";
+    }
+}
+
+function fail(){
+    fails++;
+    if(fails>=3){
+        gameOver();
+        return;
+    }
+    loadMode();
+}
+
+function gameOver(){
+    clearInterval(interval);
+    c.style.display="none";
+    ui.style.display="none";
+    over.style.display="flex";
+}
+
+function winGame(){
+    clearInterval(interval);
+    c.style.display="none";
+    ui.style.display="none";
+    win.style.display="flex";
+}
+</script>
+
+</body>
+</html>
